@@ -4,17 +4,11 @@ using System.Text.Json;
 
 namespace DocumentIntelligence.UI.Services;
 
-public sealed class DocumentService : IDocumentService
+public sealed class DocumentService(IHttpClientFactory httpClientFactory  , IConfiguration configuration) : IDocumentService
 {
-    private readonly IHttpClientFactory _httpClientFactory;
-
-    public DocumentService(IHttpClientFactory httpClientFactory)
-    {
-        _httpClientFactory = httpClientFactory;
-    }
     public async Task<UploadedDocumentResponse> UploadFileAsync(IFormFile file)
     {
-        using var httpClient = _httpClientFactory.CreateClient();
+        using var httpClient = httpClientFactory.CreateClient();
 
         using var content = new MultipartFormDataContent();
 
@@ -25,7 +19,7 @@ public sealed class DocumentService : IDocumentService
 
         content.Add(fileContent, "file", file.FileName);
 
-        var response = await httpClient.PostAsync("https://localhost:7107/api/documents", content);
+        var response = await httpClient.PostAsync($"{configuration["DocumentIntelligenceApi:BaseUrl"]}/api/documents", content);
 
         response.EnsureSuccessStatusCode();
 
@@ -36,14 +30,14 @@ public sealed class DocumentService : IDocumentService
 
     public async Task<string> AskAsync(Guid documentId, string question)
     {
-        using var httpClient = _httpClientFactory.CreateClient();
+        using var httpClient = httpClientFactory.CreateClient();
 
         var request = new
         {
             Question = question
         };
 
-        using var response = await httpClient.PostAsync($"https://localhost:7107/api/documents/{documentId}/ask",
+        using var response = await httpClient.PostAsync($"{configuration["DocumentIntelligenceApi:BaseUrl"]}/api/documents/{documentId}/ask",
             new StringContent(JsonSerializer.Serialize(request), Encoding.UTF8, "application/json"));
 
         response.EnsureSuccessStatusCode();
