@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/DocumentIntelligence.API/DocumentIntelligence.API.csproj" />
+  <Project Path="src/DocumentIntelligence.UI/DocumentIntelligence.UI.csproj" />
+</Solution>

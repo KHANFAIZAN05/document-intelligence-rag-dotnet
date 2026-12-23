@@ -1,0 +1,11 @@
+@DocumentIntelligence.API_HostAddress = https://localhost:7107
+
+POST {{DocumentIntelligence.API_HostAddress}}/api/documents
+Accept: application/json
+Content-Type: application/json
+
+{
+  "DocumentName": "SampleDocument.pdf"
+}
+
+###

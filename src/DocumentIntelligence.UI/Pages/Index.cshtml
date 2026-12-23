@@ -1,0 +1,64 @@
+﻿@page
+@model IndexModel
+
+<div class="container mt-4">
+
+    <h3>Document Q&A</h3>
+
+    <!-- Upload -->
+    <div class="card mb-4">
+        <div class="card-body">
+            <h5>Upload Document</h5>
+
+            <form method="post"
+                  enctype="multipart/form-data"
+                  asp-page-handler="Upload">
+
+                <input type="file"
+                       name="file"
+                       class="form-control mb-3"
+                       required />
+
+                <button class="btn btn-primary">
+                    Upload Document
+                </button>
+            </form>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.Message))
+    {
+        <div class="alert alert-info">
+            @Model.Message
+        </div>
+    }
+
+    @if (Model.DocumentId.HasValue)
+    {
+        <h5>Document: @Model.FileName</h5>
+
+        <form method="post" asp-page-handler="Ask">
+
+            <input type="hidden" asp-for="DocumentId" />
+            <input type="hidden" asp-for="FileName" />
+
+            <textarea asp-for="Question"
+                      class="form-control mb-3"
+                      rows="3"
+                      required></textarea>
+
+            <button type="submit" class="btn btn-success">
+                Ask
+            </button>
+        </form>
+
+        @if (!string.IsNullOrEmpty(Model.Answer))
+        {
+            <div class="alert alert-info mt-3">
+                <strong>Answer:</strong>
+                <p style="white-space: pre-wrap">@Model.Answer</p>
+            </div>
+        }
+    }
+
+</div>
