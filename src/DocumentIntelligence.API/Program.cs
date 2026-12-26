@@ -13,9 +13,12 @@ using DocumentIntelligence.API.Infrastructure.HealthChecks;
 using DocumentIntelligence.API.Infrastructure.Logging;
 using DocumentIntelligence.API.Infrastructure.Observability;
 using DocumentIntelligence.API.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.IdentityModel.Tokens;
 using Serilog;
 using System.Text.Json;
 
@@ -129,6 +132,34 @@ builder.Services.AddHealthChecks()
 
 builder.Services.AddObservability(builder.Configuration);
 
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.Authority = "http://localhost:8080/realms/documentIntelligenceRealm";
+        options.Audience = "documentIntelligence-api";           // matches "documentIntelligence-api" in your JWT's aud array
+        options.MapInboundClaims = false;      // preserves "sub", "roles", "preferred_username"
+        options.RequireHttpsMetadata = false;  // local HTTP dev only; set true in production
+
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            NameClaimType = "preferred_username",
+            RoleClaimType = "roles",
+            ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
+            ClockSkew = TimeSpan.FromSeconds(30)
+        };
+    });
+
+
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("UserOnly", policy => policy.RequireRole("user"))
+    .AddPolicy("AdminOnly", policy => policy.RequireRole("admin"))
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build());
+
+builder.Services.AddAuthorization();
+
 var app = builder.Build();
 
 app.UseMiddleware<CorrelationIdMiddleware>();
@@ -143,6 +174,10 @@ app.UseSerilogRequestLogging(options =>
 });
 
 app.UseExceptionHandler();
+
+app.UseAuthentication();
+
+app.UseAuthorization();
 
 app.UseAntiforgery();
 
@@ -164,7 +199,7 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions
         };
         await context.Response.WriteAsync(JsonSerializer.Serialize(response));
     }
-});
+}).AllowAnonymous();
 
 app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
@@ -184,7 +219,7 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
         };
         await context.Response.WriteAsync(JsonSerializer.Serialize(response));
     }
-});
+}).AllowAnonymous();
 
 app.Run();
 

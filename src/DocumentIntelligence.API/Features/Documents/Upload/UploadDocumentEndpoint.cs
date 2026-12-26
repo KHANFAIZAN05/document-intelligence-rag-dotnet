@@ -19,6 +19,7 @@ public static class UploadDocumentEndpoint
                  Status = "Uploaded",
                  Message = "Document uploaded successfully. Processing is pending."
              });
-        }).DisableAntiforgery();
+        }).RequireAuthorization()
+          .DisableAntiforgery();
     }
 }

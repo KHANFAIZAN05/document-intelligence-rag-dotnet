@@ -9,6 +9,6 @@ public static class GetDocumentEndpoint
             var stream = await handler.HandleAsync(documentId, cancellationToken);
 
             return Results.File(stream, "application/pdf");
-        });
+        }).RequireAuthorization();
     }
 }

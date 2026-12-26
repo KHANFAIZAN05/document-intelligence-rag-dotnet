@@ -28,7 +28,7 @@ public static class AskDocumentEndpoint
             var result = await handler.HandleAsync(documentId, request.Question, cancellationToken);
 
             return Results.Ok(result);
-        });
+        }).RequireAuthorization();
     }
 }
 
