@@ -143,7 +143,7 @@ jobs:
             -e "Authentication__Authority=http://localhost:8080/realms/documentIntelligenceRealm" `
             -e "Authentication__Audience=documentIntelligence-api" `
             mcr.microsoft.com/dotnet/sdk:10.0 `
-            sh -c "dotnet tool install --global dotnet-ef --version 10.0.16 && /root/.dotnet/tools/dotnet-ef database update --project src/DocumentIntelligence.Core --startup-project src/DocumentIntelligence.API"
+            sh -c "dotnet restore src/DocumentIntelligence.API/DocumentIntelligence.API.csproj && dotnet tool install --global dotnet-ef --version 10.0.16 && /root/.dotnet/tools/dotnet-ef database update --project src/DocumentIntelligence.Core --startup-project src/DocumentIntelligence.API"
 
       - name: Build and start API, Worker, and UI containers
         shell: pwsh
