@@ -97,6 +97,15 @@ builder.Services
 
         options.TokenValidationParameters.NameClaimType = "preferred_username";
         options.TokenValidationParameters.RoleClaimType = "roles";
+
+        if (allowInsecureCookies)
+        {
+            // Browsers drop SameSite=None cookies without Secure over plain HTTP (breaks /signin-oidc).
+            options.CorrelationCookie.SameSite = SameSiteMode.Lax;
+            options.CorrelationCookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+            options.NonceCookie.SameSite = SameSiteMode.Lax;
+            options.NonceCookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        }
     });
 
 builder.Services.AddHttpContextAccessor();

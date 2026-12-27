@@ -19,8 +19,9 @@ RUN dotnet publish src/DocumentIntelligence.Worker/DocumentIntelligence.Worker.c
     --configuration Release \
     -o /app/publish
 
-# Runtime stage (no ASP.NET web server needed)
-FROM mcr.microsoft.com/dotnet/runtime:10.0 AS final
+# Runtime stage (aspnet:10.0 is required because ServiceDefaults references Microsoft.AspNetCore.App;
+# also reused from the same cached image as API and UI)
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
 # Ensure non-root app user can write Serilog rolling log files
