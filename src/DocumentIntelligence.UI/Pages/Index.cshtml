@@ -142,6 +142,10 @@
                 <span class="di-window-dots" aria-hidden="true">
                     <span></span><span></span><span></span>
                 </span>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--brand-bright)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                </svg>
                 <span class="di-window-filename" title="@Model.FileName">@Model.FileName</span>
             </div>
 
@@ -193,15 +197,35 @@
                     </div>
                 </form>
 
+                <!-- Shown immediately on submit while clearing any previous answer -->
+                <div id="ask-loading-card" class="di-loading-box d-none" aria-live="polite">
+                    <div class="di-loading-header">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="11" cy="11" r="8" />
+                            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                        </svg>
+                        <span>Searching document &amp; generating answer...</span>
+                    </div>
+                    <div class="di-shimmer-line"></div>
+                    <div class="di-shimmer-line"></div>
+                    <div class="di-shimmer-line"></div>
+                </div>
+
                 @if (!string.IsNullOrEmpty(Model.Answer))
                 {
-                    <div class="di-answer-box">
+                    <div id="answer-card" class="di-answer-box">
                         <div class="di-answer-header"
                              data-bs-toggle="collapse"
                              data-bs-target="#answer-panel-body"
                              aria-expanded="true"
                              aria-controls="answer-panel-body">
-                            <div class="di-answer-label">Grounded Answer</div>
+                            <div class="di-answer-label d-inline-flex align-items-center gap-2">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                                    <polyline points="9 12 11 14 15 10" />
+                                </svg>
+                                <span>Grounded Answer</span>
+                            </div>
                             <button type="button"
                                     class="di-collapse-trigger"
                                     aria-expanded="true"
@@ -223,7 +247,12 @@
                                         <span class="di-citations-label">Sources</span>
                                         @foreach (var citation in Model.Citations)
                                         {
-                                            <span class="di-citation-pill">@citation.CitationId &middot; p.@citation.PageNumber</span>
+                                            <span class="di-citation-pill">
+                                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                    <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+                                                </svg>
+                                                <span>@citation.CitationId &middot; p.@citation.PageNumber</span>
+                                            </span>
                                         }
                                     </div>
                                 }
@@ -237,7 +266,17 @@
 }
 else
 {
-    <p class="di-empty-hint">Upload a PDF above to unlock the Q&amp;A workspace.</p>
+    <div class="di-empty-state">
+        <span class="di-empty-icon" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <circle cx="11.5" cy="14.5" r="2.5" />
+                <line x1="13.3" y1="16.3" x2="15" y2="18" />
+            </svg>
+        </span>
+        <p class="di-empty-hint">Upload a PDF above to unlock the Q&amp;A workspace.</p>
+    </div>
 }
 
 @section Scripts {
@@ -333,6 +372,12 @@ else
                 });
 
                 askForm.addEventListener("submit", () => {
+                    const prevAnswer = document.getElementById("answer-card");
+                    if (prevAnswer) prevAnswer.classList.add("d-none");
+
+                    const loadingCard = document.getElementById("ask-loading-card");
+                    if (loadingCard) loadingCard.classList.remove("d-none");
+
                     if (askBtn) {
                         askBtn.disabled = true;
                         askBtn.innerHTML = `<span class="spinner-border spinner-border-sm" aria-hidden="true"></span><span>Thinking...</span>`;
