@@ -6,6 +6,8 @@ Secured end-to-end with **Keycloak** (OIDC + Authorization Code/PKCE for the UI,
 
 ---
 
+[![CD](https://github.com/KHANFAIZAN05/document-intelligence-rag-dotnet/actions/workflows/cd.yml/badge.svg)](https://github.com/KHANFAIZAN05/document-intelligence-rag-dotnet/actions/workflows/cd.yml)
+
 ## Table of Contents
 
 - [Architecture](#architecture)
