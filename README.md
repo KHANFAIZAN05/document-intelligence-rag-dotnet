@@ -357,7 +357,7 @@ curl.exe -k https://localhost:7107/health/ready
   - Verifies EF Core model matches the latest migration (`has-pending-model-changes`)
   - Runs automated tests whenever test projects are added (ready for Phase 2)
   - Verifies `dotnet publish` succeeds for both API and UI
-- **[`.github/workflows/cd.yml`](.github/workflows/cd.yml)** — Runs on version tags (`v*.*.*`) or manual dispatch to build and upload release artifacts under a protected `production` GitHub environment (ready to wire up to Azure App Service / Container Apps / AKS).
+- **[`.github/workflows/cd.yml`](.github/workflows/cd.yml)** — Runs on version tags (`v*.*.*`) or manual dispatch to publish API, Worker, UI, and an EF Core migration bundle, then automatically deploys to your Windows 11 Pro **HomeLab** laptop via a self-hosted runner (see [docs/homelab-deployment.md](docs/homelab-deployment.md)).
 - **[`.github/dependabot.yml`](.github/dependabot.yml)** — Weekly NuGet and GitHub Actions dependency updates.
 - **[`.editorconfig`](.editorconfig)** — Consistent C# formatting and code-style rules.
 

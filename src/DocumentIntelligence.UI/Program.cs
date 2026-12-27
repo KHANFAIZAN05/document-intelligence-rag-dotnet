@@ -50,6 +50,11 @@ if (string.IsNullOrWhiteSpace(authAuthority))
 if (string.IsNullOrWhiteSpace(authClientId))
     throw new InvalidOperationException("Authentication:ClientId is required.");
 
+var allowInsecureCookies = builder.Environment.IsDevelopment()
+    || builder.Configuration.GetValue<bool>("Authentication:AllowInsecureCookies");
+var requireHttpsMetadata = builder.Configuration.GetValue<bool?>("Authentication:RequireHttpsMetadata")
+    ?? !builder.Environment.IsDevelopment();
+
 builder.Services
     .AddAuthentication(options =>
     {
@@ -58,11 +63,11 @@ builder.Services
     })
     .AddCookie(options =>
     {
-        options.Cookie.Name = builder.Environment.IsDevelopment()
+        options.Cookie.Name = allowInsecureCookies
             ? "docintel-session"
             : "__Host-docintel-session";
         options.Cookie.HttpOnly = true;
-        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+        options.Cookie.SecurePolicy = allowInsecureCookies
             ? CookieSecurePolicy.SameAsRequest
             : CookieSecurePolicy.Always;
         options.Cookie.SameSite = SameSiteMode.Lax; // allows Keycloak top-level redirect back
@@ -80,7 +85,7 @@ builder.Services
         options.SaveTokens = true;
         options.GetClaimsFromUserInfoEndpoint = true;
         options.MapInboundClaims = false;
-        options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+        options.RequireHttpsMetadata = requireHttpsMetadata;
 
         options.Scope.Clear();
         options.Scope.Add("openid");

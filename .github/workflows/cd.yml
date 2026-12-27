@@ -10,9 +10,9 @@ on:
         description: "Target deployment environment"
         required: true
         type: choice
-        default: production
+        default: homelab
         options:
-          - staging
+          - homelab
           - production
 
 permissions:
@@ -52,7 +52,7 @@ jobs:
       - name: Publish UI
         run: dotnet publish src/DocumentIntelligence.UI/DocumentIntelligence.UI.csproj --no-restore --configuration Release -warnaserror -o publish/ui
 
-      - name: Build EF Core migration bundle
+      - name: Build EF Core migration bundle (Linux x64)
         env:
           ConnectionStrings__PostgreSQL: "Host=localhost;Database=documentdb;Username=appuser;Password=ci-placeholder"
           Authentication__Authority: "http://localhost:8080/realms/documentIntelligenceRealm"
@@ -62,9 +62,12 @@ jobs:
           dotnet ef migrations bundle \
             --configuration Release \
             --no-build \
+            --self-contained \
+            -r linux-x64 \
             --project src/DocumentIntelligence.Core \
             --startup-project src/DocumentIntelligence.API \
-            --output publish/efbundle
+            --output publish/efbundle/efbundle
+          chmod +x publish/efbundle/efbundle
 
       - name: Upload API artifact
         uses: actions/upload-artifact@v4
@@ -94,22 +97,90 @@ jobs:
           path: publish/efbundle
           retention-days: 30
 
-  deploy:
-    name: Deploy (${{ inputs.environment || 'production' }})
+  deploy-homelab:
+    name: Deploy to Windows 11 HomeLab
     needs: package
-    runs-on: ubuntu-latest
-    environment: ${{ inputs.environment || 'production' }}
+    runs-on: [self-hosted, Windows, X64, docintel-homelab]
+    environment: ${{ inputs.environment || 'homelab' }}
 
     steps:
-      - name: Download release artifacts
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download EF migration bundle
         uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          name: document-intelligence-efbundle
+          path: efbundle
 
-      - name: Deployment placeholder
+      - name: Verify .env file exists on server
+        shell: pwsh
         run: |
-          echo "Artifacts downloaded for environment '${{ inputs.environment || 'production' }}':"
-          ls -la artifacts
-          echo "Configure your target host (Azure App Service / Container Apps / AKS) here."
-          echo "Apply migrations with: ./artifacts/document-intelligence-efbundle/efbundle --connection \"\$POSTGRES_CONNECTION_STRING\""
+          if (-not (Test-Path "C:\docintel\.env")) {
+            throw "Missing C:\docintel\.env on HomeLab server. Copy .env.example to C:\docintel\.env and fill in secrets."
+          }
 
+      - name: Start backing services (PostgreSQL, Azurite, Keycloak, Ollama)
+        shell: pwsh
+        run: |
+          docker compose -p docintel -f docker-compose.prod.yml --env-file C:\docintel\.env up -d --wait postgres ollama
+          docker compose -p docintel -f docker-compose.prod.yml --env-file C:\docintel\.env up -d azurite keycloak ollama-init
+
+      - name: Apply EF Core database migrations
+        shell: pwsh
+        run: |
+          $envMap = @{}
+          Get-Content "C:\docintel\.env" | Where-Object { $_ -match '^\s*[^#=\s]+\s*=' } | ForEach-Object {
+            $k, $v = $_ -split '=', 2
+            $envMap[$k.Trim()] = $v.Trim()
+          }
+          $pgDb = if ($envMap["POSTGRES_DB"]) { $envMap["POSTGRES_DB"] } else { "documentdb" }
+          $pgUser = if ($envMap["POSTGRES_USER"]) { $envMap["POSTGRES_USER"] } else { "appuser" }
+          $pgPass = $envMap["POSTGRES_PASSWORD"]
+          $connStr = "Host=postgres;Port=5432;Database=$pgDb;Username=$pgUser;Password=$pgPass"
+          $bundleDir = (Resolve-Path "efbundle").Path
+
+          docker run --rm `
+            --network docintel_default `
+            -v "${bundleDir}:/app" `
+            mcr.microsoft.com/dotnet/runtime-deps:10.0 `
+            sh -c "chmod +x /app/efbundle && /app/efbundle --connection '$connStr'"
+
+      - name: Build and start API, Worker, and UI containers
+        shell: pwsh
+        run: |
+          docker compose -p docintel -f docker-compose.prod.yml --env-file C:\docintel\.env up -d --build api worker ui
+
+      - name: Verify API and UI health endpoints
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Wait-Healthy([string]$url, [int]$maxAttempts = 20) {
+            for ($i = 1; $i -le $maxAttempts; $i++) {
+              try {
+                $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 5
+                if ($r.StatusCode -eq 200) {
+                  Write-Host "Healthy: $url"
+                  return
+                }
+              } catch {
+                Write-Host "Waiting for $url ($i/$maxAttempts)..."
+              }
+              Start-Sleep -Seconds 3
+            }
+            throw "Health check failed after $maxAttempts attempts: $url"
+          }
+
+          Wait-Healthy "http://localhost:5001/health/live"
+          Wait-Healthy "http://localhost:5000/health/live"
+          Write-Host "Checking API readiness (may still be pulling Ollama models on first deploy)..."
+          try {
+            $ready = Invoke-WebRequest -Uri "http://localhost:5001/health/ready" -UseBasicParsing -TimeoutSec 10
+            Write-Host "Ready: $($ready.Content)"
+          } catch {
+            Write-Warning "API readiness check returned non-200 yet. If this is the first deploy, wait for ollama-init to finish pulling models."
+          }
+
+      - name: Clean up unused Docker images
+        shell: pwsh
+        run: docker image prune -f

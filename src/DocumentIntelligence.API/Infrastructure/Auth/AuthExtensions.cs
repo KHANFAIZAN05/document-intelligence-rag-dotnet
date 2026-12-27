@@ -31,7 +31,7 @@ public static class AuthExtensions
                 options.Authority = authOptions.Authority;
                 options.Audience = authOptions.Audience;
                 options.MapInboundClaims = false; // preserves "sub", "roles", "preferred_username"
-                options.RequireHttpsMetadata = !environment.IsDevelopment();
+                options.RequireHttpsMetadata = authOptions.RequireHttpsMetadata ?? !environment.IsDevelopment();
 
                 options.TokenValidationParameters = new TokenValidationParameters
                 {

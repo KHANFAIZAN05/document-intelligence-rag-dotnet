@@ -1,0 +1,179 @@
+# Production HomeLab deployment stack (tuned for Windows 11 Pro + 16 GB RAM).
+# Copy .env.example to C:\docintel\.env on the target machine and fill in real secrets.
+# Run with: docker compose -f docker-compose.prod.yml --env-file C:\docintel\.env up -d --build
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: docintel-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-documentdb}
+      POSTGRES_USER: ${POSTGRES_USER:-appuser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-appuser} -d ${POSTGRES_DB:-documentdb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:latest
+    container_name: docintel-azurite
+    restart: unless-stopped
+    command: "azurite-blob --blobHost 0.0.0.0 --blobPort 10000 --location /data"
+    volumes:
+      - azurite_data:/data
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:latest
+    container_name: docintel-keycloak
+    restart: unless-stopped
+    command: start-dev
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD is required}
+      KC_HOSTNAME: http://${HOMELAB_HOST:?HOMELAB_HOST is required}:8080
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+    ports:
+      - "8080:8080"
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: docintel-ollama
+    restart: unless-stopped
+    environment:
+      # Keeps only 1 model loaded at a time so 16 GB RAM machines don't OOM switching embed/chat models.
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: docintel-ollama-init
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        ollama pull ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text:latest} &&
+        ollama pull ${OLLAMA_CHAT_MODEL:-llama3.2:latest}
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: src/DocumentIntelligence.API/Dockerfile
+    container_name: docintel-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      azurite:
+        condition: service_started
+      keycloak:
+        condition: service_started
+      ollama:
+        condition: service_healthy
+    ports:
+      - "5001:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__PostgreSQL: Host=postgres;Port=5432;Database=${POSTGRES_DB:-documentdb};Username=${POSTGRES_USER:-appuser};Password=${POSTGRES_PASSWORD}
+      AzureStorage__ConnectionString: DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;
+      AzureStorage__ContainerName: documents
+      AzureStorage__SupportedFile: .pdf
+      AzureStorage__MaxFileSizeInBytes: ${MAX_FILE_SIZE_BYTES:-10485760}
+      AzureStorage__UploadTimeout: "00:00:30"
+      AzureStorage__DownloadTimeout: "00:00:30"
+      AzureStorage__CleanupTimeout: "00:00:10"
+      Ollama__BaseUrl: http://ollama:11434/
+      Ollama__EmbeddingModel: ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text:latest}
+      Ollama__ChatModel: ${OLLAMA_CHAT_MODEL:-llama3.2:latest}
+      Ollama__EmbeddingDimensions: "768"
+      Ollama__BatchSize: "25"
+      Ollama__MaxConcurrentEmbeddings: "2"
+      Ollama__Timeout: "00:03:00"
+      Authentication__Authority: http://${HOMELAB_HOST}:8080/realms/documentIntelligenceRealm
+      Authentication__Audience: documentIntelligence-api
+      # Trusted private HomeLab HTTP override (keep true when behind TLS)
+      Authentication__RequireHttpsMetadata: ${REQUIRE_HTTPS_METADATA:-false}
+
+  worker:
+    build:
+      context: .
+      dockerfile: src/DocumentIntelligence.Worker/Dockerfile
+    container_name: docintel-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      azurite:
+        condition: service_started
+      ollama:
+        condition: service_healthy
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      ConnectionStrings__PostgreSQL: Host=postgres;Port=5432;Database=${POSTGRES_DB:-documentdb};Username=${POSTGRES_USER:-appuser};Password=${POSTGRES_PASSWORD}
+      AzureStorage__ConnectionString: DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;
+      AzureStorage__ContainerName: documents
+      AzureStorage__SupportedFile: .pdf
+      AzureStorage__MaxFileSizeInBytes: ${MAX_FILE_SIZE_BYTES:-10485760}
+      AzureStorage__UploadTimeout: "00:00:30"
+      AzureStorage__DownloadTimeout: "00:00:30"
+      AzureStorage__CleanupTimeout: "00:00:10"
+      BackgroundServiceOptions__MaxConcurrentTasks: ${WORKER_MAX_CONCURRENT_TASKS:-1}
+      BackgroundServiceOptions__TaskDelay: "00:00:10"
+      BackgroundServiceOptions__ProcessingLeaseTimeout: "00:10:00"
+      BackgroundServiceOptions__MaxProcessingAttempts: "3"
+      Ollama__BaseUrl: http://ollama:11434/
+      Ollama__EmbeddingModel: ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text:latest}
+      Ollama__ChatModel: ${OLLAMA_CHAT_MODEL:-llama3.2:latest}
+      Ollama__EmbeddingDimensions: "768"
+      Ollama__BatchSize: "25"
+      Ollama__MaxConcurrentEmbeddings: "2"
+      Ollama__Timeout: "00:03:00"
+
+  ui:
+    build:
+      context: .
+      dockerfile: src/DocumentIntelligence.UI/Dockerfile
+    container_name: docintel-ui
+    restart: unless-stopped
+    depends_on:
+      - api
+      - keycloak
+    ports:
+      - "5000:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # Internal Docker hostname for server-side API calls
+      DocumentIntelligenceApi__BaseUrl: http://api:8080/
+      DocumentIntelligenceApi__Timeout: "00:03:30"
+      DocumentIntelligenceApi__MaxUploadSizeInBytes: ${MAX_FILE_SIZE_BYTES:-10485760}
+      Authentication__Authority: http://${HOMELAB_HOST}:8080/realms/documentIntelligenceRealm
+      Authentication__ClientId: docintel-web
+      Keycloak__ClientSecret: ${KEYCLOAK_CLIENT_SECRET:?KEYCLOAK_CLIENT_SECRET is required}
+      # Trusted private HomeLab HTTP overrides (keep false/true respectively when behind TLS)
+      Authentication__RequireHttpsMetadata: ${REQUIRE_HTTPS_METADATA:-false}
+      Authentication__AllowInsecureCookies: ${ALLOW_INSECURE_COOKIES:-true}
+
+volumes:
+  postgres_data:
+  azurite_data:
+  keycloak_data:
+  ollama_data:
