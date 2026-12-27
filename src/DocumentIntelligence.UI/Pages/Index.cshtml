@@ -1,64 +1,388 @@
 ﻿@page
 @model IndexModel
+@{
+    ViewData["Title"] = "Document Q&A";
+    var statusClass = Model.DocumentStatus switch
+    {
+        "Completed" => "di-status--completed",
+        "Failed" => "di-status--failed",
+        _ => "di-status--pending"
+    };
+}
 
-<div class="container mt-4">
+<section class="di-hero">
+    <span class="di-hero-eyebrow">
+        <span class="di-status-dot" aria-hidden="true"></span>
+        RAG Workspace
+    </span>
+    <h1>Ask questions directly to your PDFs</h1>
+    <p>Upload a document to index its pages with semantic embeddings and get grounded answers with source citations.</p>
+</section>
 
-    <h3>Document Q&A</h3>
+@if (!string.IsNullOrEmpty(Model.Message))
+{
+    <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1080;">
+        <div id="status-toast"
+             class="toast di-toast"
+             role="status"
+             aria-live="polite"
+             aria-atomic="true"
+             data-bs-delay="@Model.UiOptions.ToastAutoHideMs"
+             data-bs-autohide="true">
+            <div class="d-flex align-items-center pe-2">
+                <div class="toast-body">
+                    <span class="di-toast-dot" aria-hidden="true"></span>
+                    <span>@Model.Message</span>
+                </div>
+                <button type="button"
+                        class="btn-close ms-auto"
+                        data-bs-dismiss="toast"
+                        aria-label="Close"></button>
+            </div>
+        </div>
+    </div>
+}
 
-    <!-- Upload -->
-    <div class="card mb-4">
-        <div class="card-body">
-            <h5>Upload Document</h5>
+@if (!string.IsNullOrEmpty(Model.ErrorMessage))
+{
+    <div class="di-alert di-alert--danger" role="alert">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; margin-top:2px;">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="8" x2="12" y2="12" />
+            <line x1="12" y1="16" x2="12.01" y2="16" />
+        </svg>
+        <span>@Model.ErrorMessage</span>
+    </div>
+}
 
-            <form method="post"
-                  enctype="multipart/form-data"
-                  asp-page-handler="Upload">
-
-                <input type="file"
-                       name="file"
-                       class="form-control mb-3"
-                       required />
-
-                <button class="btn btn-primary">
-                    Upload Document
-                </button>
-            </form>
+<!-- Upload Card (auto-collapses once a document is loaded so Q&A gets focus) -->
+@{
+    var uploadExpanded = !Model.DocumentId.HasValue;
+}
+<section class="di-card">
+    <div class="di-card-header di-card-header--collapsible"
+         data-bs-toggle="collapse"
+         data-bs-target="#upload-panel-body"
+         aria-expanded="@(uploadExpanded ? "true" : "false")"
+         aria-controls="upload-panel-body">
+        <h2 class="di-card-title">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--brand-bright)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            Upload Document
+        </h2>
+        <div class="d-flex align-items-center gap-2">
+            <span class="di-hint">PDF only &middot; Max @DocumentIntelligence.UI.Services.FileSizeFormatter.Format(Model.MaxUploadSizeInBytes)</span>
+            <button type="button"
+                    class="di-collapse-trigger"
+                    aria-expanded="@(uploadExpanded ? "true" : "false")"
+                    aria-controls="upload-panel-body"
+                    aria-label="Toggle Upload panel">
+                <svg class="di-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="6 9 12 15 18 9" />
+                </svg>
+            </button>
         </div>
     </div>
 
-    @if (!string.IsNullOrEmpty(Model.Message))
-    {
-        <div class="alert alert-info">
-            @Model.Message
+    <div id="upload-panel-body" class="collapse @(uploadExpanded ? "show" : "")">
+        <div class="di-card-body-collapse">
+            <form id="upload-form"
+                  method="post"
+                  enctype="multipart/form-data"
+                  asp-page-handler="Upload"
+                  data-max-bytes="@Model.MaxUploadSizeInBytes">
+
+                <div id="upload-dropzone" class="di-dropzone">
+                    <span class="di-dropzone-icon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                            <polyline points="14 2 14 8 20 8" />
+                            <line x1="12" y1="18" x2="12" y2="12" />
+                            <polyline points="9 15 12 12 15 15" />
+                        </svg>
+                    </span>
+                    <span class="di-dropzone-title">Drop your PDF here, or click to browse</span>
+                    <span class="di-dropzone-sub">Indexed asynchronously into semantic chunks</span>
+                    <span id="selected-file-label" class="di-dropzone-selected d-none"></span>
+
+                    <input type="file"
+                           id="uploaded-file-input"
+                           asp-for="UploadedFile"
+                           accept=".pdf,application/pdf"
+                           class="di-file-input"
+                           required />
+                </div>
+
+                <div id="upload-client-error" class="di-alert di-alert--danger d-none mt-3 mb-0" role="alert"></div>
+
+                <div class="di-actions-row">
+                    <span class="di-hint">Protected by per-user document ownership</span>
+                    <button id="upload-submit-btn" type="submit" class="di-btn di-btn-primary">
+                        <span>Upload Document</span>
+                    </button>
+                </div>
+            </form>
         </div>
-    }
+    </div>
+</section>
 
-    @if (Model.DocumentId.HasValue)
-    {
-        <h5>Document: @Model.FileName</h5>
-
-        <form method="post" asp-page-handler="Ask">
-
-            <input type="hidden" asp-for="DocumentId" />
-            <input type="hidden" asp-for="FileName" />
-
-            <textarea asp-for="Question"
-                      class="form-control mb-3"
-                      rows="3"
-                      required></textarea>
-
-            <button type="submit" class="btn btn-success">
-                Ask
-            </button>
-        </form>
-
-        @if (!string.IsNullOrEmpty(Model.Answer))
-        {
-            <div class="alert alert-info mt-3">
-                <strong>Answer:</strong>
-                <p style="white-space: pre-wrap">@Model.Answer</p>
+@if (Model.DocumentId.HasValue)
+{
+    <!-- Windowed Q&A Panel (collapsible) -->
+    <section class="di-window">
+        <div class="di-window-bar" style="cursor: pointer;"
+             data-bs-toggle="collapse"
+             data-bs-target="#qa-panel-body"
+             aria-expanded="true"
+             aria-controls="qa-panel-body">
+            <div class="di-window-title-group">
+                <span class="di-window-dots" aria-hidden="true">
+                    <span></span><span></span><span></span>
+                </span>
+                <span class="di-window-filename" title="@Model.FileName">@Model.FileName</span>
             </div>
-        }
-    }
 
-</div>
+            <div class="d-flex align-items-center gap-2">
+                <span id="doc-status-badge"
+                      class="di-status @statusClass"
+                      data-document-id="@Model.DocumentId"
+                      data-status="@Model.DocumentStatus"
+                      data-initial-delay-ms="@Model.UiOptions.StatusPollInitialDelayMs"
+                      data-poll-interval-ms="@Model.UiOptions.StatusPollIntervalMs"
+                      data-error-retry-ms="@Model.UiOptions.StatusPollErrorRetryMs">
+                    <span class="di-status-dot" aria-hidden="true"></span>
+                    <span id="doc-status-text">@(string.IsNullOrEmpty(Model.DocumentStatus) ? "Unknown" : Model.DocumentStatus)</span>
+                </span>
+                <button type="button"
+                        class="di-collapse-trigger"
+                        aria-expanded="true"
+                        aria-controls="qa-panel-body"
+                        aria-label="Toggle Q&amp;A panel">
+                    <svg class="di-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <div id="qa-panel-body" class="collapse show">
+            <div class="di-window-body">
+                <form id="ask-form" method="post" asp-page-handler="Ask">
+                    <input type="hidden" asp-for="DocumentId" />
+                    <input type="hidden" asp-for="FileName" />
+                    <input type="hidden" asp-for="DocumentStatus" id="doc-status-input" />
+
+                    <textarea id="question-input"
+                              asp-for="Question"
+                              class="di-textarea"
+                              placeholder="Ask anything about this document..."
+                              required></textarea>
+
+                    <div class="di-actions-row">
+                        <span class="di-hint">Press <span class="di-kbd">Ctrl</span> + <span class="di-kbd">Enter</span> to ask</span>
+                        <button id="ask-submit-btn" type="submit" class="di-btn di-btn-primary">
+                            <span>Ask</span>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="22" y1="2" x2="11" y2="13" />
+                                <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                            </svg>
+                        </button>
+                    </div>
+                </form>
+
+                @if (!string.IsNullOrEmpty(Model.Answer))
+                {
+                    <div class="di-answer-box">
+                        <div class="di-answer-header"
+                             data-bs-toggle="collapse"
+                             data-bs-target="#answer-panel-body"
+                             aria-expanded="true"
+                             aria-controls="answer-panel-body">
+                            <div class="di-answer-label">Grounded Answer</div>
+                            <button type="button"
+                                    class="di-collapse-trigger"
+                                    aria-expanded="true"
+                                    aria-controls="answer-panel-body"
+                                    aria-label="Toggle Answer panel">
+                                <svg class="di-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="6 9 12 15 18 9" />
+                                </svg>
+                            </button>
+                        </div>
+
+                        <div id="answer-panel-body" class="collapse show">
+                            <div class="di-answer-body-collapse">
+                                <p class="di-answer-text">@Model.Answer</p>
+
+                                @if (Model.Citations.Count > 0)
+                                {
+                                    <div class="di-citations">
+                                        <span class="di-citations-label">Sources</span>
+                                        @foreach (var citation in Model.Citations)
+                                        {
+                                            <span class="di-citation-pill">@citation.CitationId &middot; p.@citation.PageNumber</span>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </section>
+}
+else
+{
+    <p class="di-empty-hint">Upload a PDF above to unlock the Q&amp;A workspace.</p>
+}
+
+@section Scripts {
+    <script>
+        (() => {
+            // Keep chevron button aria-expanded synced with Bootstrap collapse state.
+            document.querySelectorAll(".collapse").forEach(panel => {
+                const sync = (expanded) => {
+                    document.querySelectorAll(`[aria-controls="${panel.id}"]`)
+                        .forEach(el => el.setAttribute("aria-expanded", String(expanded)));
+                };
+                panel.addEventListener("show.bs.collapse", () => sync(true));
+                panel.addEventListener("hide.bs.collapse", () => sync(false));
+            });
+
+            // Auto-dismissing success toast
+            const toastEl = document.getElementById("status-toast");
+            if (toastEl && window.bootstrap) {
+                bootstrap.Toast.getOrCreateInstance(toastEl).show();
+            }
+
+            // Upload dropzone + size validation
+            const form = document.getElementById("upload-form");
+            const fileInput = document.getElementById("uploaded-file-input");
+            const dropzone = document.getElementById("upload-dropzone");
+            const fileLabel = document.getElementById("selected-file-label");
+            const clientError = document.getElementById("upload-client-error");
+            const uploadBtn = document.getElementById("upload-submit-btn");
+
+            if (form && fileInput && clientError) {
+                const maxBytes = Number(form.dataset.maxBytes);
+                const maxLabel = maxBytes % (1024 * 1024) === 0
+                    ? `${maxBytes / (1024 * 1024)} MB`
+                    : `${maxBytes} bytes`;
+
+                const formatBytes = (bytes) => {
+                    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+                    return `${(bytes / 1024).toFixed(1)} KB`;
+                };
+
+                const validateFile = () => {
+                    const file = fileInput.files && fileInput.files[0];
+                    if (file && fileLabel) {
+                        fileLabel.textContent = `${file.name} (${formatBytes(file.size)})`;
+                        fileLabel.classList.remove("d-none");
+                    } else if (fileLabel) {
+                        fileLabel.classList.add("d-none");
+                        fileLabel.textContent = "";
+                    }
+
+                    if (file && file.size > maxBytes) {
+                        clientError.textContent = `Selected file is too large. Maximum allowed size is ${maxLabel}.`;
+                        clientError.classList.remove("d-none");
+                        return false;
+                    }
+                    clientError.classList.add("d-none");
+                    clientError.textContent = "";
+                    return true;
+                };
+
+                fileInput.addEventListener("change", validateFile);
+
+                if (dropzone) {
+                    ["dragenter", "dragover"].forEach(evt =>
+                        dropzone.addEventListener(evt, () => dropzone.classList.add("is-dragover")));
+                    ["dragleave", "drop"].forEach(evt =>
+                        dropzone.addEventListener(evt, () => dropzone.classList.remove("is-dragover")));
+                }
+
+                form.addEventListener("submit", (e) => {
+                    if (!validateFile()) {
+                        e.preventDefault();
+                        return;
+                    }
+                    if (uploadBtn) {
+                        uploadBtn.disabled = true;
+                        uploadBtn.innerHTML = `<span class="spinner-border spinner-border-sm" aria-hidden="true"></span><span>Uploading...</span>`;
+                    }
+                });
+            }
+
+            // Ask form shortcut (Ctrl+Enter) & loading state
+            const askForm = document.getElementById("ask-form");
+            const questionInput = document.getElementById("question-input");
+            const askBtn = document.getElementById("ask-submit-btn");
+
+            if (askForm && questionInput) {
+                questionInput.addEventListener("keydown", (e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                        e.preventDefault();
+                        askForm.requestSubmit();
+                    }
+                });
+
+                askForm.addEventListener("submit", () => {
+                    if (askBtn) {
+                        askBtn.disabled = true;
+                        askBtn.innerHTML = `<span class="spinner-border spinner-border-sm" aria-hidden="true"></span><span>Thinking...</span>`;
+                    }
+                });
+            }
+
+            // Live status polling while Uploaded / Processing
+            const badge = document.getElementById("doc-status-badge");
+            const statusText = document.getElementById("doc-status-text");
+            const hiddenInput = document.getElementById("doc-status-input");
+            if (!badge) return;
+
+            const docId = badge.dataset.documentId;
+            const initialStatus = badge.dataset.status;
+            const initialDelayMs = Number(badge.dataset.initialDelayMs);
+            const pollIntervalMs = Number(badge.dataset.pollIntervalMs);
+            const errorRetryMs = Number(badge.dataset.errorRetryMs);
+            if (!docId || initialStatus === "Completed" || initialStatus === "Failed") return;
+
+            const applyStatus = (status) => {
+                if (statusText) statusText.textContent = status;
+                badge.dataset.status = status;
+                if (hiddenInput) hiddenInput.value = status;
+
+                badge.classList.remove("di-status--completed", "di-status--failed", "di-status--pending");
+                if (status === "Completed") badge.classList.add("di-status--completed");
+                else if (status === "Failed") badge.classList.add("di-status--failed");
+                else badge.classList.add("di-status--pending");
+            };
+
+            const poll = async () => {
+                try {
+                    const res = await fetch(`?handler=Status&documentId=${encodeURIComponent(docId)}`, {
+                        headers: { "Accept": "application/json" }
+                    });
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    const status = data.status;
+                    if (!status) return;
+
+                    applyStatus(status);
+                    if (status === "Completed" || status === "Failed") return;
+                    setTimeout(poll, pollIntervalMs);
+                } catch {
+                    setTimeout(poll, errorRetryMs);
+                }
+            };
+
+            setTimeout(poll, initialDelayMs);
+        })();
+    </script>
+}

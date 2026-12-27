@@ -1,10 +1,12 @@
 ﻿using Azure;
+using DocumentIntelligence.API.Features.Documents.Ask.Exceptions;
 using DocumentIntelligence.API.Features.Documents.Get.Exceptions;
 using DocumentIntelligence.API.Features.Documents.Upload.Exceptions;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
 using System.Diagnostics;
+using System.Text.Json;
 
 namespace DocumentIntelligence.API.Infrastructure.ExceptionHandling;
 
@@ -12,20 +14,39 @@ public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IE
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
+        // Azure SDK wraps retried failures in AggregateException; unwrap when all inner exceptions are RequestFailedException.
+        var effectiveException = exception is AggregateException aggregate
+            && aggregate.Flatten().InnerExceptions is { Count: > 0 } inners
+            && inners.All(e => e is RequestFailedException)
+                ? inners[0]
+                : exception;
+
         // Determine the appropriate status code based on the exception type
-        var statusCode = exception switch
+        var statusCode = effectiveException switch
         {
             DocumentValidationException => StatusCodes.Status400BadRequest,
 
+            UnauthorizedAccessException => StatusCodes.Status401Unauthorized,
+
+            KeyNotFoundException => StatusCodes.Status404NotFound,
+
             RequestFailedException { Status: 404 } => StatusCodes.Status404NotFound,
 
+            DocumentNotReadyException => StatusCodes.Status409Conflict,
+
             BlobUploadTimeoutException or BlobDownloadTimeoutException => StatusCodes.Status503ServiceUnavailable,
+
+            HttpRequestException => StatusCodes.Status502BadGateway,
+
+            JsonException => StatusCodes.Status502BadGateway,
+
+            TimeoutException or TaskCanceledException when !httpContext.RequestAborted.IsCancellationRequested => StatusCodes.Status504GatewayTimeout,
 
             RequestFailedException => StatusCodes.Status503ServiceUnavailable,
 
             NpgsqlException => StatusCodes.Status503ServiceUnavailable,
 
-            InvalidOperationException when exception.InnerException is NpgsqlException => StatusCodes.Status503ServiceUnavailable,
+            InvalidOperationException when effectiveException.InnerException is NpgsqlException => StatusCodes.Status503ServiceUnavailable,
 
             _ => StatusCodes.Status500InternalServerError
         };
@@ -37,7 +58,7 @@ public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IE
         }
         else
         {
-            logger.LogWarning("Request rejected. StatusCode: {StatusCode}, Reason: {Reason}", statusCode, exception.Message);
+            logger.LogWarning("Request rejected. StatusCode: {StatusCode}, Reason: {Reason}", statusCode, effectiveException.Message);
         }
 
         // Create a ProblemDetails response to provide structured error information
@@ -47,11 +68,17 @@ public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IE
             Title = statusCode switch
             {
                 400 => "Invalid request",
+                401 => "Unauthorized",
                 404 => "Resource not found",
+                409 => "Document not ready",
+                502 => "Upstream service error",
                 503 => "Service temporarily unavailable",
+                504 => "Upstream service timed out",
                 _ => "Internal server error"
             },
-            Detail = statusCode == 400 ? exception.Message : "The request could not be completed.",
+            Detail = effectiveException is DocumentValidationException or KeyNotFoundException or DocumentNotReadyException
+                ? effectiveException.Message
+                : "The request could not be completed.",
             Instance = httpContext.Request.Path
         };
 

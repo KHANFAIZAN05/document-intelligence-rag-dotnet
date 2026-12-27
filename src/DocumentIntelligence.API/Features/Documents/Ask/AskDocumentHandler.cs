@@ -1,7 +1,8 @@
-﻿using System.Text;
-using DocumentIntelligence.API.Entities;
+using System.Text;
+using DocumentIntelligence.Core.Entities;
+using DocumentIntelligence.API.Features.Documents.Ask.Exceptions;
 using DocumentIntelligence.API.Infrastructure.AI;
-using DocumentIntelligence.API.Infrastructure.Persistence;
+using DocumentIntelligence.Core.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace DocumentIntelligence.API.Features.Documents.Ask;
@@ -9,25 +10,25 @@ namespace DocumentIntelligence.API.Features.Documents.Ask;
 public sealed class AskDocumentHandler(SemanticSearchHandler searchHandler, OllamaChatService chatService,
     DocumentDbContext dbContext, ILogger<AskDocumentHandler> logger)
 {
-    public async Task<AskDocumentResult> HandleAsync(Guid documentId, string question, CancellationToken cancellationToken)
+    public async Task<AskDocumentResult> HandleAsync(Guid documentId, string ownerId, string question, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(question);
 
-        // Verify that the document is indexed.
+        // Verify that the document exists, belongs to the user, and is indexed.
         var status = await dbContext.Documents
             .AsNoTracking()
-            .Where(x => x.Id == documentId)
+            .Where(x => x.Id == documentId && x.OwnerId == ownerId)
             .Select(x => (DocumentStatus?)x.Status)
             .FirstOrDefaultAsync(cancellationToken);
 
         if (status is null) throw new KeyNotFoundException("Document not found.");
 
-        if (status != DocumentStatus.Completed) throw new InvalidOperationException("Document indexing is not completed.");
+        if (status != DocumentStatus.Completed) throw new DocumentNotReadyException("Document indexing is not completed.");
 
         // RETRIEVAL
         var chunks = await searchHandler.SearchAsync(documentId, question, cancellationToken);
 
-        if (chunks.Count == 0) throw new InvalidOperationException("No searchable content found.");
+        if (chunks.Count == 0) throw new DocumentNotReadyException("No searchable content found.");
 
         // AUGMENTATION
         var context = new StringBuilder();

@@ -1,4 +1,4 @@
-﻿using DocumentIntelligence.API.Configurations;
+using DocumentIntelligence.Core.Configurations;
 using DocumentIntelligence.API.Features.Documents.Upload.Exceptions;
 using Microsoft.Extensions.Options;
 
@@ -15,9 +15,11 @@ public sealed class UploadDocumentValidator(IOptions<BlobUploadOptionsSettings> 
             throw new DocumentValidationException($"File must be between 1 byte and {maxFileSize} bytes.");
         }
 
-        if (!Path.GetExtension(file.FileName).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+        var supportedExtension = settings.Value.SupportedFile;
+
+        if (!Path.GetExtension(file.FileName).Equals(supportedExtension, StringComparison.OrdinalIgnoreCase))
         {
-            throw new DocumentValidationException("Only PDF files are allowed.");
+            throw new DocumentValidationException($"Only {supportedExtension} files are allowed.");
         }
 
         await using var stream = file.OpenReadStream();

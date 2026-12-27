@@ -7,10 +7,9 @@ using DocumentIntelligence.UI.Models;
 namespace DocumentIntelligence.UI.Services;
 
 public sealed class DocumentService(
-    IHttpClientFactory httpClientFactory,
-    IConfiguration configuration) : IDocumentService
+    IHttpClientFactory httpClientFactory) : IDocumentService
 {
-    public async Task<UploadedDocumentResponse> UploadFileAsync(IFormFile file)
+    public async Task<UploadedDocumentResponse> UploadFileAsync(IFormFile file, CancellationToken cancellationToken = default)
     {
         var httpClient = httpClientFactory.CreateClient("DocumentIntelligenceApi");
 
@@ -25,18 +24,33 @@ public sealed class DocumentService(
 
         content.Add(fileContent, "file", file.FileName);
 
-        using var response = await httpClient.PostAsync(BuildUrl("/api/documents"), content);
+        using var response = await httpClient.PostAsync("api/documents", content, cancellationToken);
 
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new UnauthorizedAccessException("DocumentIntelligence API returned 401 Unauthorized.");
 
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(response, cancellationToken);
 
-        var result = await response.Content.ReadFromJsonAsync<UploadedDocumentResponse>();
+        var result = await response.Content.ReadFromJsonAsync<UploadedDocumentResponse>(cancellationToken);
         return result ?? throw new InvalidOperationException("Invalid API response.");
     }
 
-    public async Task<string> AskAsync(Guid documentId, string question)
+    public async Task<DocumentStatusResponse> GetStatusAsync(Guid documentId, CancellationToken cancellationToken = default)
+    {
+        var httpClient = httpClientFactory.CreateClient("DocumentIntelligenceApi");
+
+        using var response = await httpClient.GetAsync($"api/documents/{documentId}/status", cancellationToken);
+
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            throw new UnauthorizedAccessException("DocumentIntelligence API returned 401 Unauthorized.");
+
+        await EnsureSuccessOrThrowAsync(response, cancellationToken);
+
+        var result = await response.Content.ReadFromJsonAsync<DocumentStatusResponse>(cancellationToken);
+        return result ?? throw new InvalidOperationException("Invalid API response.");
+    }
+
+    public async Task<QuestionResponse> AskAsync(Guid documentId, string question, CancellationToken cancellationToken = default)
     {
         var httpClient = httpClientFactory.CreateClient("DocumentIntelligenceApi");
 
@@ -47,23 +61,59 @@ public sealed class DocumentService(
             "application/json");
 
         using var response = await httpClient.PostAsync(
-            BuildUrl($"/api/documents/{documentId}/ask"),
-            requestContent);
+            $"api/documents/{documentId}/ask",
+            requestContent,
+            cancellationToken);
 
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new UnauthorizedAccessException("DocumentIntelligence API returned 401 Unauthorized.");
 
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(response, cancellationToken);
 
-        var result = await response.Content.ReadFromJsonAsync<QuestionResponse>();
-        return result?.Answer ?? throw new InvalidOperationException("Invalid API response.");
+        var result = await response.Content.ReadFromJsonAsync<QuestionResponse>(cancellationToken);
+        return result ?? throw new InvalidOperationException("Invalid API response.");
     }
 
-    private string BuildUrl(string relativePath)
+    private static async Task EnsureSuccessOrThrowAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
-        var baseUrl = configuration["DocumentIntelligenceApi:BaseUrl"]?.TrimEnd('/');
-        return string.IsNullOrWhiteSpace(baseUrl)
-            ? relativePath.TrimStart('/')
-            : $"{baseUrl}{relativePath}";
+        if (response.IsSuccessStatusCode)
+            return;
+
+        var errorMessage = await TryReadErrorMessageAsync(response, cancellationToken);
+        throw new HttpRequestException(errorMessage, null, response.StatusCode);
+    }
+
+    /// <summary>
+    /// Extracts the user-facing message from an API RFC 7807 <c>ProblemDetails</c> response.
+    /// </summary>
+    private static async Task<string> TryReadErrorMessageAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var raw = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                using var doc = JsonDocument.Parse(raw);
+                var root = doc.RootElement;
+
+                if (root.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(detail.GetString()))
+                {
+                    return detail.GetString()!;
+                }
+
+                if (root.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(title.GetString()))
+                {
+                    return title.GetString()!;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Non-JSON response body; fall back to HTTP status summary.
+        }
+
+        return $"The API request failed ({(int)response.StatusCode} {response.ReasonPhrase}).";
     }
 }

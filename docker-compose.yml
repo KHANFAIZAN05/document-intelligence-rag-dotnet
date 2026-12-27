@@ -1,0 +1,97 @@
+# Local backing services for DocumentIntelligence.
+# Start with: docker compose up -d
+# Stop with:  docker compose down
+#
+# Supply secrets via a local .env file (never commit real passwords):
+#   POSTGRES_PASSWORD=<your-password>
+#   KEYCLOAK_ADMIN_PASSWORD=<your-admin-password>
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: docintel-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-documentdb}
+      POSTGRES_USER: ${POSTGRES_USER:-appuser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-appuser} -d ${POSTGRES_DB:-documentdb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:latest
+    container_name: docintel-azurite
+    command: "azurite-blob --blobHost 0.0.0.0 --blobPort 10000 --location /data --debug /data/debug.log"
+    ports:
+      - "10000:10000"
+    volumes:
+      - azurite_data:/data
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:latest
+    container_name: docintel-keycloak
+    # To auto-import your realm on startup, export documentIntelligenceRealm to
+    # ./docker/keycloak/realm.json, mount it to /opt/keycloak/data/import, and add --import-realm.
+    command: start-dev
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+    ports:
+      - "8080:8080"
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: docintel-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # One-shot init container that pulls the required embedding & chat models automatically.
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: docintel-ollama-init
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        ollama pull nomic-embed-text:latest &&
+        ollama pull llama3.2:latest
+    restart: "no"
+
+  # Optional OpenTelemetry collector UI (Jaeger all-in-one, OTLP gRPC on 4317, UI on 16686)
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: docintel-jaeger
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "4317:4317"
+      - "16686:16686"
+    profiles:
+      - observability
+
+volumes:
+  postgres_data:
+  azurite_data:
+  keycloak_data:
+  ollama_data:
+

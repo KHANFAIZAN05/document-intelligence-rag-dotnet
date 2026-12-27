@@ -1,5 +1,5 @@
-﻿using Azure.Storage.Blobs;
-using DocumentIntelligence.API.Configurations;
+using Azure.Storage.Blobs;
+using DocumentIntelligence.Core.Configurations;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 

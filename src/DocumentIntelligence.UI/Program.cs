@@ -1,11 +1,38 @@
+using DocumentIntelligence.UI.Configurations;
 using DocumentIntelligence.UI.Services;
 using Duende.AccessTokenManagement.OpenIdConnect;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Aspire service defaults: OpenTelemetry (traces/metrics/logs), service discovery, and base health checks.
+builder.AddServiceDefaults();
+
+var apiOptions = builder.Configuration.GetSection("DocumentIntelligenceApi").Get<ApiClientOptionsSettings>()
+    ?? new ApiClientOptionsSettings();
+
+if (!Uri.TryCreate(apiOptions.BaseUrl, UriKind.Absolute, out var apiBaseUri))
+    throw new InvalidOperationException("DocumentIntelligenceApi:BaseUrl must be a valid absolute URI.");
+
+builder.Services.Configure<ApiClientOptionsSettings>(
+    builder.Configuration.GetSection("DocumentIntelligenceApi"));
+
+var maxUploadSize = apiOptions.MaxUploadSizeInBytes;
+var maxRequestBodySize = maxUploadSize + apiOptions.MultipartOverheadBytes;
+
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = maxRequestBodySize;
+});
+
+builder.Services.Configure<FormOptions>(options =>
+{
+    options.MultipartBodyLengthLimit = maxRequestBodySize;
+});
 
 // Add services to the container.
 builder.Services.AddRazorPages(options =>
@@ -13,6 +40,15 @@ builder.Services.AddRazorPages(options =>
     options.Conventions.AuthorizeFolder("/");
     options.Conventions.AllowAnonymousToPage("/Error");
 });
+
+var authAuthority = builder.Configuration["Authentication:Authority"];
+var authClientId = builder.Configuration["Authentication:ClientId"];
+
+if (string.IsNullOrWhiteSpace(authAuthority))
+    throw new InvalidOperationException("Authentication:Authority is required.");
+
+if (string.IsNullOrWhiteSpace(authClientId))
+    throw new InvalidOperationException("Authentication:ClientId is required.");
 
 builder.Services
     .AddAuthentication(options =>
@@ -22,16 +58,20 @@ builder.Services
     })
     .AddCookie(options =>
     {
-        options.Cookie.Name = "__Host-docintel-session";
+        options.Cookie.Name = builder.Environment.IsDevelopment()
+            ? "docintel-session"
+            : "__Host-docintel-session";
         options.Cookie.HttpOnly = true;
-        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
         options.Cookie.SameSite = SameSiteMode.Lax; // allows Keycloak top-level redirect back
     })
     .AddOpenIdConnect(OpenIdConnectDefaults.AuthenticationScheme, options =>
     {
         options.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-        options.Authority = "http://localhost:8080/realms/documentIntelligenceRealm";
-        options.ClientId = "docintel-web";
+        options.Authority = authAuthority;
+        options.ClientId = authClientId;
         options.ClientSecret = builder.Configuration["Keycloak:ClientSecret"];
         options.ResponseType = OpenIdConnectResponseType.Code;
         options.UsePkce = true;
@@ -40,7 +80,7 @@ builder.Services
         options.SaveTokens = true;
         options.GetClaimsFromUserInfoEndpoint = true;
         options.MapInboundClaims = false;
-        options.RequireHttpsMetadata = false; // local HTTP Keycloak dev only
+        options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
 
         options.Scope.Clear();
         options.Scope.Add("openid");
@@ -52,8 +92,6 @@ builder.Services
 
         options.TokenValidationParameters.NameClaimType = "preferred_username";
         options.TokenValidationParameters.RoleClaimType = "roles";
-
-        options.Prompt = "login";
     });
 
 builder.Services.AddHttpContextAccessor();
@@ -62,13 +100,12 @@ builder.Services.AddOpenIdConnectAccessTokenManagement();
 
 builder.Services.AddHttpClient("DocumentIntelligenceApi", client =>
 {
-    client.BaseAddress = new Uri("https://localhost:7107/");
+    client.BaseAddress = apiBaseUri;
+    client.Timeout = apiOptions.Timeout;
 })
 .AddUserAccessTokenHandler();
 
 builder.Services.AddAuthorization();
-
-builder.Services.AddHttpClient();
 
 builder.Services.AddScoped<IDocumentService, DocumentService>();
 
@@ -84,6 +121,22 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+// Handle oversized form uploads before antiforgery/model binding turns them into a blank 400 page.
+app.Use(async (context, next) =>
+{
+    if (HttpMethods.IsPost(context.Request.Method) &&
+        context.Request.ContentLength > maxRequestBodySize)
+    {
+        context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+        context.Response.ContentType = "text/plain; charset=utf-8";
+        await context.Response.WriteAsync(
+            $"File is too large. Maximum allowed size is {FileSizeFormatter.Format(maxUploadSize)}.");
+        return;
+    }
+
+    await next();
+});
+
 app.UseRouting();
 
 app.UseAuthentication(); 
@@ -94,10 +147,6 @@ app.MapStaticAssets();
 app.MapRazorPages()
    .WithStaticAssets();
 
-app.MapGet("/account/logout", () =>
-    Results.SignOut(
-        new AuthenticationProperties { RedirectUri = "/" },
-        [CookieAuthenticationDefaults.AuthenticationScheme, OpenIdConnectDefaults.AuthenticationScheme]))
-    .RequireAuthorization();
+app.MapDefaultEndpoints();
 
 app.Run();

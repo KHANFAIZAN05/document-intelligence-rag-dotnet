@@ -1,55 +1,102 @@
 ﻿<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - DocumentIntelligence.UI</title>
+    <title>@(string.IsNullOrWhiteSpace(ViewData["Title"]?.ToString()) ? "DocumentIntelligence" : $"{ViewData["Title"]} — DocumentIntelligence")</title>
+    <script>
+        (() => {
+            const saved = localStorage.getItem("di-theme");
+            if (saved === "light" || saved === "dark") {
+                document.documentElement.setAttribute("data-theme", saved);
+            }
+        })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Varela+Round&display=swap" rel="stylesheet" />
     <script type="importmap"></script>
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/DocumentIntelligence.UI.styles.css" asp-append-version="true" />
 </head>
 <body>
-    <header>
-        <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light bg-white border-bottom box-shadow mb-3">
-            <div class="container">
-                <a class="navbar-brand" asp-area="" asp-page="/Index">DocumentIntelligence.UI</a>
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
-                        aria-expanded="false" aria-label="Toggle navigation">
-                    <span class="navbar-toggler-icon"></span>
-                </button>
-                <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
-                    <ul class="navbar-nav flex-grow-1">
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-page="/Index">Upload</a>
-                        </li>
-                        @if (User.Identity?.IsAuthenticated == true)
-                        {
-                            <li class="nav-item">
-                                <form method="post" asp-page="/Index" asp-page-handler="Logout" class="d-inline">
-                                    <button type="submit" class="nav-link btn btn-link text-dark">Logout</button>
-                                </form>
-                            </li>
-                        }
-                    </ul>
-                </div>
-            </div>
-        </nav>
-    </header>
-    <div class="container">
-        <main role="main" class="pb-3">
-            @RenderBody()
-        </main>
-    </div>
+    <header class="di-topbar">
+        <div class="di-topbar-inner">
+            <a class="di-brand" asp-area="" asp-page="/Index">
+                <span class="di-brand-mark" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                        <polyline points="14 2 14 8 20 8" />
+                        <line x1="9" y1="13" x2="15" y2="13" />
+                        <line x1="9" y1="17" x2="13" y2="17" />
+                    </svg>
+                </span>
+                <span>Document<span style="color: var(--brand-bright);">Intelligence</span></span>
+            </a>
 
-    <footer class="border-top footer text-muted">
-        <div class="container">
-            &copy; 2026 - DocumentIntelligence.UI - <a asp-area="" asp-page="/Privacy">Privacy</a>
+            <div class="di-topbar-actions">
+                @if (User.Identity?.IsAuthenticated == true && !string.IsNullOrWhiteSpace(User.Identity.Name))
+                {
+                    <span class="di-user-pill" title="Signed in">
+                        <span class="di-user-dot" aria-hidden="true"></span>
+                        <span>@User.Identity.Name</span>
+                    </span>
+                }
+
+                <button id="theme-toggle" type="button" class="di-icon-btn" title="Toggle theme" aria-label="Toggle dark/light theme">
+                    <svg id="theme-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="4" />
+                        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                    </svg>
+                    <svg id="theme-icon-moon" class="d-none" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                    </svg>
+                </button>
+
+                @if (User.Identity?.IsAuthenticated == true)
+                {
+                    <form method="post" asp-page="/Index" asp-page-handler="Logout" class="d-inline m-0">
+                        <button type="submit" class="di-btn di-btn-secondary">Logout</button>
+                    </form>
+                }
+            </div>
         </div>
+    </header>
+
+    <main role="main" class="di-main">
+        @RenderBody()
+    </main>
+
+    <footer class="di-footer">
+        &copy; 2026 DocumentIntelligence &middot; Private RAG Workspace
     </footer>
 
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        (() => {
+            const btn = document.getElementById("theme-toggle");
+            const sun = document.getElementById("theme-icon-sun");
+            const moon = document.getElementById("theme-icon-moon");
+            if (!btn || !sun || !moon) return;
+
+            const syncIcons = () => {
+                const isDark = document.documentElement.getAttribute("data-theme") !== "light";
+                sun.classList.toggle("d-none", !isDark);
+                moon.classList.toggle("d-none", isDark);
+            };
+
+            syncIcons();
+            btn.addEventListener("click", () => {
+                const current = document.documentElement.getAttribute("data-theme");
+                const next = current === "light" ? "dark" : "light";
+                document.documentElement.setAttribute("data-theme", next);
+                localStorage.setItem("di-theme", next);
+                syncIcons();
+            });
+        })();
+    </script>
     <script src="~/js/site.js" asp-append-version="true"></script>
 
     @await RenderSectionAsync("Scripts", required: false)

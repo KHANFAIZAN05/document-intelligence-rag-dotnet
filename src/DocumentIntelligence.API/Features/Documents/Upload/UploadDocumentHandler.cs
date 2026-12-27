@@ -1,9 +1,9 @@
-﻿using Azure.Storage.Blobs;
-using DocumentIntelligence.API.Configurations;
-using DocumentIntelligence.API.Entities;
+using Azure.Storage.Blobs;
+using DocumentIntelligence.Core.Configurations;
+using DocumentIntelligence.Core.Entities;
 using DocumentIntelligence.API.Features.Documents.Upload.Exceptions;
-using DocumentIntelligence.API.Infrastructure.BlobService;
-using DocumentIntelligence.API.Infrastructure.Persistence;
+using DocumentIntelligence.Core.Infrastructure.BlobService;
+using DocumentIntelligence.Core.Infrastructure.Persistence;
 using Microsoft.Extensions.Options;
 
 namespace DocumentIntelligence.API.Features.Documents.Upload;
@@ -11,10 +11,10 @@ namespace DocumentIntelligence.API.Features.Documents.Upload;
 public sealed class UploadDocumentHandler(ILogger<UploadDocumentHandler> logger, IDocumentBlobServiceManager blobServiceManager,
     DocumentDbContext dbContext, IOptions<BlobUploadOptionsSettings> settings)
 {
-    public async Task<Guid> HandleAsync(Stream stream, string fileName, long fileSize, CancellationToken cancellationToken)
+    public async Task<Guid> HandleAsync(Stream stream, string fileName, long fileSize, string ownerId, CancellationToken cancellationToken)
     {
         var documentId = Guid.NewGuid();
-        var blobName = $"{documentId}.pdf";
+        var blobName = $"{documentId}{settings.Value.SupportedFile}";
         BlobClient blobClient;
         using var uploadTimeoutCts = new CancellationTokenSource(settings.Value.UploadTimeout);
         using var uploadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, uploadTimeoutCts.Token);
@@ -35,6 +35,7 @@ public sealed class UploadDocumentHandler(ILogger<UploadDocumentHandler> logger,
         var document = new Document
         {
             Id = documentId,
+            OwnerId = ownerId,
             FileName = fileName,
             BlobName = blobName,
             Size = fileSize,
@@ -46,7 +47,10 @@ public sealed class UploadDocumentHandler(ILogger<UploadDocumentHandler> logger,
         {
             dbContext.Documents.Add(document);
 
-            await dbContext.SaveChangesAsync(cancellationToken);
+            // Use a dedicated timeout so a client disconnect after blob upload completes
+            // does not cancel persistence and trigger unnecessary compensating deletion.
+            using var persistenceCts = new CancellationTokenSource(settings.Value.CleanupTimeout);
+            await dbContext.SaveChangesAsync(persistenceCts.Token);
 
             logger.LogInformation("Document {DocumentId} persisted to database successfully", documentId);
         }

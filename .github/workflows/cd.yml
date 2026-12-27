@@ -1,0 +1,115 @@
+name: CD
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target deployment environment"
+        required: true
+        type: choice
+        default: production
+        options:
+          - staging
+          - production
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  package:
+    name: Build & Package Release Artifacts
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore dependencies
+        run: dotnet restore DocumentIntelligence.slnx
+
+      - name: Publish API
+        run: dotnet publish src/DocumentIntelligence.API/DocumentIntelligence.API.csproj --no-restore --configuration Release -warnaserror -o publish/api
+
+      - name: Publish Worker
+        run: dotnet publish src/DocumentIntelligence.Worker/DocumentIntelligence.Worker.csproj --no-restore --configuration Release -warnaserror -o publish/worker
+
+      - name: Publish UI
+        run: dotnet publish src/DocumentIntelligence.UI/DocumentIntelligence.UI.csproj --no-restore --configuration Release -warnaserror -o publish/ui
+
+      - name: Build EF Core migration bundle
+        env:
+          ConnectionStrings__PostgreSQL: "Host=localhost;Database=documentdb;Username=appuser;Password=ci-placeholder"
+          Authentication__Authority: "http://localhost:8080/realms/documentIntelligenceRealm"
+          Authentication__Audience: "documentIntelligence-api"
+        run: |
+          dotnet tool install --global dotnet-ef --version 10.0.16
+          dotnet ef migrations bundle \
+            --configuration Release \
+            --no-build \
+            --project src/DocumentIntelligence.Core \
+            --startup-project src/DocumentIntelligence.API \
+            --output publish/efbundle
+
+      - name: Upload API artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: document-intelligence-api
+          path: publish/api
+          retention-days: 30
+
+      - name: Upload Worker artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: document-intelligence-worker
+          path: publish/worker
+          retention-days: 30
+
+      - name: Upload UI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: document-intelligence-ui
+          path: publish/ui
+          retention-days: 30
+
+      - name: Upload EF migration bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: document-intelligence-efbundle
+          path: publish/efbundle
+          retention-days: 30
+
+  deploy:
+    name: Deploy (${{ inputs.environment || 'production' }})
+    needs: package
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'production' }}
+
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Deployment placeholder
+        run: |
+          echo "Artifacts downloaded for environment '${{ inputs.environment || 'production' }}':"
+          ls -la artifacts
+          echo "Configure your target host (Azure App Service / Container Apps / AKS) here."
+          echo "Apply migrations with: ./artifacts/document-intelligence-efbundle/efbundle --connection \"\$POSTGRES_CONNECTION_STRING\""
+

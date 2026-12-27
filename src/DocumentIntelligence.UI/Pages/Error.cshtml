@@ -4,23 +4,26 @@
     ViewData["Title"] = "Error";
 }
 
-<h1 class="text-danger">Error.</h1>
-<h2 class="text-danger">An error occurred while processing your request.</h2>
+<section class="di-card" style="max-width: 620px; margin: 2rem auto;">
+    <div class="di-card-header">
+        <h1 class="di-card-title" style="color: var(--danger); font-size: 1.35rem;">Something went wrong</h1>
+        <span class="di-status di-status--failed">
+            <span class="di-status-dot" aria-hidden="true"></span>
+            Error
+        </span>
+    </div>
 
-@if (Model.ShowRequestId)
-{
-    <p>
-        <strong>Request ID:</strong> <code>@Model.RequestId</code>
+    <p style="color: var(--text-secondary); margin-bottom: 1rem;">
+        An unexpected error occurred while processing your request. Please try again.
     </p>
-}
 
-<h3>Development Mode</h3>
-<p>
-    Swapping to the <strong>Development</strong> environment displays detailed information about the error that occurred.
-</p>
-<p>
-    <strong>The Development environment shouldn't be enabled for deployed applications.</strong>
-    It can result in displaying sensitive information from exceptions to end users.
-    For local debugging, enable the <strong>Development</strong> environment by setting the <strong>ASPNETCORE_ENVIRONMENT</strong> environment variable to <strong>Development</strong>
-    and restarting the app.
-</p>
+    @if (Model.ShowRequestId)
+    {
+        <div class="di-citations" style="border-top: 0; padding-top: 0; margin-top: 0; margin-bottom: 1.25rem;">
+            <span class="di-citations-label">Request ID</span>
+            <span class="di-citation-pill">@Model.RequestId</span>
+        </div>
+    }
+
+    <a asp-page="/Index" class="di-btn di-btn-primary">Back to Workspace</a>
+</section>

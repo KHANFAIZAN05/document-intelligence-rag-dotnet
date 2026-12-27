@@ -1,0 +1,25 @@
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+indent_size = 4
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+[*.{json,yml,yaml}]
+indent_size = 2
+
+[*.cs]
+# File-scoped namespaces and clean expression-bodied conventions
+csharp_style_namespace_declarations = file_scoped:suggestion
+csharp_style_prefer_primary_constructors = true:suggestion
+dotnet_sort_system_directives_first = false
+dotnet_style_require_accessibility_modifiers = for_non_interface_members:suggestion
+csharp_prefer_braces = true:silent
+dotnet_diagnostic.CS0108.severity = warning
+dotnet_diagnostic.NU1903.severity = error
+
+[Migrations/**.cs]
+generated_code = true
+

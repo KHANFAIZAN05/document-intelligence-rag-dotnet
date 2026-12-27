@@ -1,23 +1,29 @@
-﻿using System.Net.Http.Json;
+using System.Net.Http.Json;
 using System.Text.Json.Serialization;
+using DocumentIntelligence.Core.Configurations;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 
 namespace DocumentIntelligence.API.Infrastructure.HealthChecks;
 
-public sealed class OllamaHealthCheck(IHttpClientFactory httpClientFactory, IConfiguration configuration)
+public sealed class OllamaHealthCheck(IHttpClientFactory httpClientFactory, IOptions<OllamaOptionsSettings> options)
     : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
+        // Reuse the shared Ollama HttpClient with a short per-check timeout so readiness fails fast.
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(options.Value.HealthCheckRequestTimeout);
+
         try
         {
-            var client = httpClientFactory.CreateClient("OllamaHealth");
+            var client = httpClientFactory.CreateClient("Ollama");
 
-            var response = await client.GetAsync("api/tags", cancellationToken);
+            var response = await client.GetAsync("api/tags", timeoutCts.Token);
 
             response.EnsureSuccessStatusCode();
 
-            var result = await response.Content.ReadFromJsonAsync<OllamaModelsResponse>(cancellationToken);
+            var result = await response.Content.ReadFromJsonAsync<OllamaModelsResponse>(timeoutCts.Token);
 
             var models = result?.Models?
                 .Select(x => x.Name)
@@ -26,9 +32,8 @@ public sealed class OllamaHealthCheck(IHttpClientFactory httpClientFactory, ICon
 
             var requiredModels = new[]
             {
-                configuration["Ollama:EmbeddingModel"]?? "nomic-embed-text:latest",
-
-                configuration["Ollama:ChatModel"] ?? "llama3.2:latest"
+                options.Value.EmbeddingModel,
+                options.Value.ChatModel
             };
 
             var missingModels = requiredModels
@@ -41,7 +46,7 @@ public sealed class OllamaHealthCheck(IHttpClientFactory httpClientFactory, ICon
             }
             return HealthCheckResult.Healthy("Ollama is available and required models are installed.");
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested || cancellationToken.IsCancellationRequested)
         {
             return HealthCheckResult.Unhealthy("Ollama health check timed out.");
         }

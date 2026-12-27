@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  SOLUTION_PATH: DocumentIntelligence.slnx
+
+jobs:
+  build-and-verify:
+    name: Build, Audit & Verify
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'Directory.Packages.props', 'Directory.Build.props', 'NuGet.config') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore dependencies
+        run: dotnet restore ${{ env.SOLUTION_PATH }}
+
+      - name: Build (Release, warnings as errors)
+        run: dotnet build ${{ env.SOLUTION_PATH }} --no-restore --configuration Release -warnaserror
+
+      - name: Audit NuGet packages for known vulnerabilities
+        run: |
+          output=$(dotnet list ${{ env.SOLUTION_PATH }} package --vulnerable --include-transitive)
+          echo "$output"
+          if echo "$output" | grep -q "has the following vulnerable packages"; then
+            echo "::error::Vulnerable NuGet package(s) detected."
+            exit 1
+          fi
+
+      - name: Run automated tests (when present)
+        run: |
+          if find . -name '*Tests.csproj' -o -name '*.Tests.csproj' | grep -q .; then
+            dotnet test ${{ env.SOLUTION_PATH }} --no-build --configuration Release --verbosity normal --collect:"XPlat Code Coverage"
+          else
+            echo "No test projects found yet; skipping test execution."
+          fi
+
+      - name: Verify EF Core migrations match model
+        env:
+          ConnectionStrings__PostgreSQL: "Host=localhost;Database=documentdb;Username=appuser;Password=ci-placeholder"
+          Authentication__Authority: "http://localhost:8080/realms/documentIntelligenceRealm"
+          Authentication__Audience: "documentIntelligence-api"
+        run: |
+          dotnet tool install --global dotnet-ef --version 10.0.16
+          dotnet ef migrations has-pending-model-changes \
+            --no-build \
+            --configuration Release \
+            --project src/DocumentIntelligence.Core \
+            --startup-project src/DocumentIntelligence.API
+
+      - name: Verify publish outputs
+        run: |
+          dotnet publish src/DocumentIntelligence.API/DocumentIntelligence.API.csproj --no-build --configuration Release -o artifacts/api
+          dotnet publish src/DocumentIntelligence.Worker/DocumentIntelligence.Worker.csproj --no-build --configuration Release -o artifacts/worker
+          dotnet publish src/DocumentIntelligence.UI/DocumentIntelligence.UI.csproj --no-build --configuration Release -o artifacts/ui
+

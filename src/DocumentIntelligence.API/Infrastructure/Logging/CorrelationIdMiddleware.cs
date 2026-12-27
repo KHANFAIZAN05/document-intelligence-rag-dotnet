@@ -1,5 +1,10 @@
 ﻿namespace DocumentIntelligence.API.Infrastructure.Logging;
 
+/// <summary>
+/// Propagates or generates an <c>X-Correlation-ID</c> header for every request and attaches it to
+/// the logging scope. Kept alongside OpenTelemetry's <c>TraceId</c> so external callers can pass
+/// their own correlation identifier and find matching log entries in Console/File sinks.
+/// </summary>
 public sealed class CorrelationIdMiddleware(RequestDelegate next)
 {
     private const string HeaderName = "X-Correlation-ID";
@@ -8,7 +13,7 @@ public sealed class CorrelationIdMiddleware(RequestDelegate next)
     {
         var incomingId = context.Request.Headers[HeaderName].ToString();
 
-        // Validate the incoming correlation ID and generate a new one if necessary
+        // Restrict accepted characters and length to prevent log injection.
         var correlationId =
             !string.IsNullOrWhiteSpace(incomingId) &&
             incomingId.Length <= 128 &&
@@ -32,4 +37,4 @@ public sealed class CorrelationIdMiddleware(RequestDelegate next)
             await next(context);
         }
     }
-}
+}

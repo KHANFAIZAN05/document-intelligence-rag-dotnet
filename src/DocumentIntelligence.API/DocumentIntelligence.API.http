@@ -1,11 +1,40 @@
-@DocumentIntelligence.API_HostAddress = https://localhost:7107
+@HostAddress = https://localhost:7107
+@Token = YOUR_KEYCLOAK_ACCESS_TOKEN
+@DocumentId = 00000000-0000-0000-0000-000000000000
 
-POST {{DocumentIntelligence.API_HostAddress}}/api/documents
-Accept: application/json
+### Liveness probe
+GET {{HostAddress}}/health/live
+
+### Readiness probe
+GET {{HostAddress}}/health/ready
+
+### Upload a PDF document (multipart/form-data)
+POST {{HostAddress}}/api/documents
+Authorization: Bearer {{Token}}
+Content-Type: multipart/form-data; boundary=----docintel-boundary
+
+------docintel-boundary
+Content-Disposition: form-data; name="file"; filename="sample.pdf"
+Content-Type: application/pdf
+
+< ./sample.pdf
+------docintel-boundary--
+
+### Check document indexing status
+GET {{HostAddress}}/api/documents/{{DocumentId}}/status
+Authorization: Bearer {{Token}}
+
+### Download stored PDF document
+GET {{HostAddress}}/api/documents/{{DocumentId}}
+Authorization: Bearer {{Token}}
+
+### Ask a question against an indexed document
+POST {{HostAddress}}/api/documents/{{DocumentId}}/ask
+Authorization: Bearer {{Token}}
 Content-Type: application/json
 
 {
-  "DocumentName": "SampleDocument.pdf"
+  "question": "What is the main topic of this document?"
 }
 
 ###

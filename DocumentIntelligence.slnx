@@ -1,4 +1,24 @@
 <Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="docker-compose.yml" />
+    <File Path="global.json" />
+    <File Path="NuGet.config" />
+    <File Path="README.md" />
+  </Folder>
+  <Folder Name="/Solution Items/.github/">
+    <File Path=".github/dependabot.yml" />
+  </Folder>
+  <Folder Name="/Solution Items/.github/workflows/">
+    <File Path=".github/workflows/ci.yml" />
+    <File Path=".github/workflows/cd.yml" />
+  </Folder>
   <Project Path="src/DocumentIntelligence.API/DocumentIntelligence.API.csproj" />
+  <Project Path="src/DocumentIntelligence.AppHost/DocumentIntelligence.AppHost.csproj" />
+  <Project Path="src/DocumentIntelligence.Core/DocumentIntelligence.Core.csproj" />
+  <Project Path="src/DocumentIntelligence.ServiceDefaults/DocumentIntelligence.ServiceDefaults.csproj" />
   <Project Path="src/DocumentIntelligence.UI/DocumentIntelligence.UI.csproj" />
+  <Project Path="src/DocumentIntelligence.Worker/DocumentIntelligence.Worker.csproj" />
 </Solution>

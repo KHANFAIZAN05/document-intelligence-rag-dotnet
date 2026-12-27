@@ -1,0 +1,17 @@
+<Project Sdk="Aspire.AppHost.Sdk/13.6.5">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UserSecretsId>9b2f5c31-6e84-4d17-a92c-7f1e8b4d2a10</UserSecretsId>
+    <!-- Not using the optional Aspire CLI bundle; silence the informational ASPIRE010 notice. -->
+    <NoWarn>$(NoWarn);ASPIRE010</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" />
+    <ProjectReference Include="..\DocumentIntelligence.API\DocumentIntelligence.API.csproj" />
+    <ProjectReference Include="..\DocumentIntelligence.Worker\DocumentIntelligence.Worker.csproj" />
+    <ProjectReference Include="..\DocumentIntelligence.UI\DocumentIntelligence.UI.csproj" />
+  </ItemGroup>
+
+</Project>
