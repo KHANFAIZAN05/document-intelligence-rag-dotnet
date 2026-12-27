@@ -12,7 +12,7 @@
   <ItemGroup>
     <!-- .NET Aspire & Service Defaults -->
     <PackageVersion Include="Aspire.Hosting.AppHost" Version="13.6.5" />
-    <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.2.0" />
+    <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="11.1.0" />
     <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="10.2.0" />
     <!-- Pinned to remediate GHSA-r5w3-c3gf-w53h pulled transitively by Aspire.Hosting 13.6.5 -->
     <PackageVersion Include="YamlDotNet" Version="18.1.2" />
